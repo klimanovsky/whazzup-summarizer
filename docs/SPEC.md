@@ -1,6 +1,6 @@
 # WhatsApp Group Digest — Specification
 
-Status: draft v0.5 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
+Status: draft v0.6 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
 Superseded approach: Android notification reader — see `docs/adr/0001-whatsapp-access.md`.
 
 ## 1. Purpose
@@ -87,7 +87,11 @@ Media files are not downloaded. Reactions are ignored. Wrapped messages (disappe
 
 ### 4.2 Scheduling and sleep
 
-- Jobs are idempotent and keyed by (job, period). On wake, the scheduler runs the jobs whose time has passed and that have not run, once (e.g. a 21:00 digest runs at 21:40 if the Mac woke then).
+- All times are local to `timezone` (daylight saving time included).
+- Jobs are idempotent and keyed by (job, local date). The scheduler checks every minute and on wake.
+- **Digest:** due when the most recent `digest_time` occurrence has passed and has not run. Missed occurrences are not replayed one by one: a late digest covers everything since the previous one (e.g. a 21:00 digest runs at 21:40 if the Mac woke then, or at 07:00 the next morning). Occurrences before the service was first started are never due.
+- **Follow-up:** due for a date when that date's digest has run, its `followup_time` has passed, and it has not run. A follow-up is never sent before its digest.
+- **Urgent check:** due when the local time is inside `urgent_window` and at least `urgent_check_interval_minutes` have passed since the previous check. Outside the window no checks run; the first check after the window opens picks up what arrived overnight.
 - Recommended: keep the Mac awake on power (documented setup); the service also holds a `caffeinate` assertion while running.
 
 ### 4.3 Mark as read
@@ -116,9 +120,10 @@ Send read receipts for ingested messages of monitored groups, according to `mark
 
 ### 4.7 Cost control
 
-- Prices (2026-11): Haiku 5.5 $0.10 / $0.50 per MTok in/out; Sonnet 5.5 $2 / $10.
+- Prices per million tokens (2026-11), input / output / cache read: Haiku 5.5 $0.10 / $0.50 / $0.01; Sonnet 5.5 $2 / $10 / $0.10; Opus 5.5 $4 / $20 / $0.20. Cache writes cost 1.25× input. Only models in this table can be configured.
 - Estimate for ~10 groups, ~200 messages/day: triage < $0.01/day; digest + follow-up ≈ $0.10/day. Expected ≈ $3/month.
-- Spend tracked from API `usage` per call; calls refused once the daily cap is reached.
+- Spend is computed from each response's `usage` and summed per local date.
+- Before each call, the worst case (input tokens counted from the prompt, priced as cache writes, plus `max_tokens` output) is checked: the call is refused if today's spend plus that worst case would exceed `budget.daily_usd`. A refused digest is retried the next day; the user gets one `[Action needed] Daily budget reached` email per day.
 - Stable system prompts for prompt caching.
 
 ### 4.8 Local dashboard
