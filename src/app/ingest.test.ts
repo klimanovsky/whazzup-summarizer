@@ -66,6 +66,13 @@ describe("ingest", () => {
     expect(store.messagesBetween(0, NOW).map((m) => m.id)).toEqual(["A"]);
   });
 
+  it("exposes the selected group ids", async () => {
+    const i = ingest();
+    expect(i.selectedGroups()).toEqual([]);
+    await i.refreshGroups();
+    expect(i.selectedGroups()).toEqual([SELECTED]);
+  });
+
   it("ignores duplicates", async () => {
     const i = ingest();
     await i.refreshGroups();

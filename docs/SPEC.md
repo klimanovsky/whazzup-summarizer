@@ -1,6 +1,6 @@
 # WhatsApp Group Digest — Specification
 
-Status: draft v0.7 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
+Status: draft v0.8 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
 Superseded approach: Android notification reader — see `docs/adr/0001-whatsapp-access.md`.
 
 ## 1. Purpose
@@ -42,7 +42,7 @@ Email (Gmail) is the only output channel, so items can be forwarded, snoozed and
 | `models.digest`         | claude-sonnet-5-5 | Quality for the evening summary                                          |
 | `budget.daily_usd`      | 0.50              | Hard stop; a notice email is sent once when reached                      |
 
-Secrets (Anthropic API key, Gmail app password) come from the macOS Keychain, or environment variables on a server. Never from `config.json`.
+Secrets (Anthropic API key, Gmail app password) come from the macOS Keychain, or environment variables on a server. Never from `config.json`. Until the dashboard exists (milestone 4), the service reads them from `ANTHROPIC_API_KEY`, `WAD_GMAIL_USER` and `WAD_GMAIL_APP_PASSWORD`.
 
 ## 4. Components (Node.js LTS, TypeScript, SQLite)
 
