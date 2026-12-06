@@ -1,6 +1,6 @@
 # WhatsApp Group Digest — Specification
 
-Status: draft v0.4 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
+Status: draft v0.5 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
 Superseded approach: Android notification reader — see `docs/adr/0001-whatsapp-access.md`.
 
 ## 1. Purpose
@@ -25,7 +25,7 @@ Email (Gmail) is the only output channel, so items can be forwarded, snoozed and
 4. **Privacy.** Message content leaves the machine only to the LLM API and the user's own mailbox. No analytics, no content in logs, no secrets in the repository. Session keys and the database stay in a local data directory outside the repo.
 5. **Open-source ready.** All user-specific values are settings, not code.
 
-## 3. Settings (edited in the dashboard, stored in `config.yaml`, validated on save and on start)
+## 3. Settings (edited in the dashboard, stored in `config.json` in the data directory, validated on save and on start)
 
 | Setting                 | Default           | Notes                                                                    |
 | ----------------------- | ----------------- | ------------------------------------------------------------------------ |
@@ -42,7 +42,7 @@ Email (Gmail) is the only output channel, so items can be forwarded, snoozed and
 | `models.digest`         | claude-sonnet-5-5 | Quality for the evening summary                                          |
 | `budget.daily_usd`      | 0.50              | Hard stop; a notice email is sent once when reached                      |
 
-Secrets (Anthropic API key, Gmail app password) come from the macOS Keychain, or environment variables on a server. Never from `config.yaml`.
+Secrets (Anthropic API key, Gmail app password) come from the macOS Keychain, or environment variables on a server. Never from `config.json`.
 
 ## 4. Components (Node.js LTS, TypeScript, SQLite)
 
@@ -59,7 +59,7 @@ Scheduler ─► hourly: Triage (LLM) ─► Mailer [URGENT]
 - `llm/` — Anthropic SDK behind an interface; structured JSON output.
 - `mail/` — SMTP (Nodemailer) behind an interface.
 - `web/` — local dashboard (§4.8).
-- `cli/` — minimal: `wad install`, `wad uninstall`, `wad run`, `wad open` (opens the dashboard). Everything else is in the dashboard.
+- `cli/` — minimal: `wad install`, `wad uninstall`, `wad run`, `wad open` (opens the dashboard). Everything else is in the dashboard. During development, `npm run dev` links WhatsApp in the terminal and prints groups and counts (never message text).
 
 ### 4.1 Ingest
 
