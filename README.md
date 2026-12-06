@@ -27,4 +27,7 @@ Requires Node.js 22+.
 ```sh
 npm ci
 npm run check   # typecheck, lint, format, tests with coverage
+npm run dev     # smoke test: link WhatsApp by QR, list groups, store messages
 ```
+
+`npm run dev` keeps its data in `~/Library/Application Support/whazzup-summarizer/` (override with `WAD_DATA_DIR`). To select groups before the dashboard exists, put `{"groups": ["Group name or id"]}` in `config.json` there.

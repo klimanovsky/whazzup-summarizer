@@ -26,7 +26,10 @@ This project is built entirely by AI agents. The owner does not read code, so th
 
 ## Layout
 
-- `src/core/` — pure logic, no I/O, ≥ 85% coverage.
+- `src/core/` — pure logic, no I/O.
+- `src/app/` — services wiring core, store and adapters.
+- `src/store/` — SQLite storage.
+- Coverage gate (≥ 85%) covers `core`, `app`, `store` and `wa/connection.ts`; `wa/baileys.ts` stays a thin untested adapter.
 - `src/wa/` — Baileys wrapper (the only WhatsApp code).
 - `src/llm/`, `src/mail/`, `src/web/`, `src/cli/` — adapters behind interfaces.
 - `tests/` — cross-cutting tests (guards). Unit tests sit next to code as `*.test.ts`.
