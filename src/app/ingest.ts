@@ -35,6 +35,7 @@ export interface Ingest {
   refreshGroups(): Promise<GroupSelection>;
   handleMessages(messages: IncomingMessage[], source: "live" | "history"): Promise<IngestResult>;
   flushReceipts(): Promise<number>;
+  selectedGroups(): string[];
 }
 
 export function createIngest(deps: IngestDeps): Ingest {
@@ -105,5 +106,9 @@ export function createIngest(deps: IngestDeps): Ingest {
     },
 
     flushReceipts,
+
+    selectedGroups() {
+      return [...selected];
+    },
   };
 }
