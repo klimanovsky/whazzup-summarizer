@@ -84,6 +84,12 @@ export interface StoredMessage {
   quotedId: string | null;
 }
 
+/** A stored message with its later edits and deletion applied. */
+export interface StoredRow extends StoredMessage {
+  editedAt: number | null;
+  deleted: boolean;
+}
+
 export type NormalizedEvent =
   | { type: "message"; message: StoredMessage }
   | { type: "edit"; groupJid: string; id: string; text: string; timestamp: number }

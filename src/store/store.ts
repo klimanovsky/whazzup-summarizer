@@ -3,12 +3,9 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import type { GroupInfo } from "../core/groups.js";
-import type { MessageKind, StoredMessage } from "../core/messages.js";
+import type { MessageKind, StoredMessage, StoredRow } from "../core/messages.js";
 
-export interface StoredRow extends StoredMessage {
-  editedAt: number | null;
-  deleted: boolean;
-}
+export type { StoredRow } from "../core/messages.js";
 
 export interface ReceiptKey {
   groupJid: string;
@@ -30,7 +27,29 @@ export interface Store {
   messagesBetween(fromSeconds: number, toSeconds: number): StoredRow[];
   pendingReadReceipts(groupJids: string[]): PendingReceipt[];
   markReceiptsSent(keys: ReceiptKey[]): void;
+  /** Stored, not deleted messages of the groups that no urgent check has seen yet. */
+  untriagedMessages(groupJids: string[]): StoredRow[];
+  markTriaged(keys: ReceiptKey[]): void;
+  recordRun(job: string, date: string, at: number): void;
+  lastRun(job: string, date: string): number | null;
+  addSpend(entry: SpendEntry): void;
+  /** Total USD spent on a local date. */
+  spentOn(date: string): number;
+  alertSent(fingerprint: string): boolean;
+  recordAlert(fingerprint: string, title: string, at: number): void;
+  /** Titles of alerts sent at or after the given time, oldest first. */
+  recentAlerts(sinceSeconds: number): string[];
+  getState(key: string): string | null;
+  setState(key: string, value: string): void;
   close(): void;
+}
+
+export interface SpendEntry {
+  date: string;
+  model: string;
+  purpose: string;
+  usd: number;
+  at: number;
 }
 
 const MIGRATIONS = [
@@ -57,6 +76,33 @@ const MIGRATIONS = [
     PRIMARY KEY (group_jid, id)
   );
   CREATE INDEX messages_ts ON messages (ts);
+  `,
+  `
+  ALTER TABLE messages ADD COLUMN triaged INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE job_runs (
+    job TEXT NOT NULL,
+    date TEXT NOT NULL,
+    ran_at INTEGER NOT NULL,
+    PRIMARY KEY (job, date)
+  );
+  CREATE TABLE spend (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    model TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    usd REAL NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX spend_date ON spend (date);
+  CREATE TABLE alerts (
+    fingerprint TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    sent_at INTEGER NOT NULL
+  );
+  CREATE TABLE state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
   `,
 ];
 
@@ -108,6 +154,31 @@ export function openStore(path: string): Store {
   const markSent = db.prepare(
     "UPDATE messages SET receipt_sent = 1 WHERE group_jid = ? AND id = ?",
   );
+  const markTriaged = db.prepare("UPDATE messages SET triaged = 1 WHERE group_jid = ? AND id = ?");
+  const toRow = (r: MessageDbRow): StoredRow => ({
+    groupJid: r.group_jid,
+    id: r.id,
+    senderJid: r.sender_jid,
+    senderName: r.sender_name,
+    fromMe: r.from_me === 1,
+    timestamp: r.ts,
+    kind: r.kind as MessageKind,
+    text: r.text,
+    quotedId: r.quoted_id,
+    editedAt: r.edited_at,
+    deleted: r.deleted === 1,
+  });
+  const inGroups = (groupJids: string[]) => groupJids.map(() => "?").join(", ");
+  const inTransaction = (fn: () => void) => {
+    db.exec("BEGIN");
+    try {
+      fn();
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  };
 
   return {
     upsertGroups(groups, now) {
@@ -140,35 +211,93 @@ export function openStore(path: string): Store {
       return del.run(groupJid, id).changes > 0;
     },
     messagesBetween(from, to) {
-      return (between.all(from, to) as unknown as MessageDbRow[]).map((r) => ({
-        groupJid: r.group_jid,
-        id: r.id,
-        senderJid: r.sender_jid,
-        senderName: r.sender_name,
-        fromMe: r.from_me === 1,
-        timestamp: r.ts,
-        kind: r.kind as MessageKind,
-        text: r.text,
-        quotedId: r.quoted_id,
-        editedAt: r.edited_at,
-        deleted: r.deleted === 1,
-      }));
+      return (between.all(from, to) as unknown as MessageDbRow[]).map(toRow);
     },
     pendingReadReceipts(groupJids) {
       if (groupJids.length === 0) return [];
-      const placeholders = groupJids.map(() => "?").join(", ");
       return db
         .prepare(
           `SELECT group_jid AS groupJid, id, sender_jid AS senderJid FROM messages
-           WHERE receipt_sent = 0 AND from_me = 0 AND group_jid IN (${placeholders})
+           WHERE receipt_sent = 0 AND from_me = 0 AND group_jid IN (${inGroups(groupJids)})
            ORDER BY ts, rowid`,
         )
         .all(...groupJids) as unknown as PendingReceipt[];
     },
     markReceiptsSent(keys) {
-      db.exec("BEGIN");
-      for (const k of keys) markSent.run(k.groupJid, k.id);
-      db.exec("COMMIT");
+      inTransaction(() => {
+        for (const k of keys) markSent.run(k.groupJid, k.id);
+      });
+    },
+    untriagedMessages(groupJids) {
+      if (groupJids.length === 0) return [];
+      const rows = db
+        .prepare(
+          `SELECT * FROM messages
+           WHERE triaged = 0 AND deleted = 0 AND group_jid IN (${inGroups(groupJids)})
+           ORDER BY ts, rowid`,
+        )
+        .all(...groupJids) as unknown as MessageDbRow[];
+      return rows.map(toRow);
+    },
+    markTriaged(keys) {
+      inTransaction(() => {
+        for (const k of keys) markTriaged.run(k.groupJid, k.id);
+      });
+    },
+    recordRun(job, date, at) {
+      db.prepare(
+        `INSERT INTO job_runs (job, date, ran_at) VALUES (?, ?, ?)
+         ON CONFLICT (job, date) DO UPDATE SET ran_at = excluded.ran_at`,
+      ).run(job, date, at);
+    },
+    lastRun(job, date) {
+      const r = db
+        .prepare("SELECT ran_at FROM job_runs WHERE job = ? AND date = ?")
+        .get(job, date) as { ran_at: number } | undefined;
+      return r?.ran_at ?? null;
+    },
+    addSpend(e) {
+      db.prepare("INSERT INTO spend (date, model, purpose, usd, at) VALUES (?, ?, ?, ?, ?)").run(
+        e.date,
+        e.model,
+        e.purpose,
+        e.usd,
+        e.at,
+      );
+    },
+    spentOn(date) {
+      const r = db
+        .prepare("SELECT COALESCE(SUM(usd), 0) AS total FROM spend WHERE date = ?")
+        .get(date) as { total: number };
+      return r.total;
+    },
+    alertSent(fingerprint) {
+      return (
+        db.prepare("SELECT 1 FROM alerts WHERE fingerprint = ?").get(fingerprint) !== undefined
+      );
+    },
+    recordAlert(fingerprint, title, at) {
+      db.prepare("INSERT OR IGNORE INTO alerts (fingerprint, title, sent_at) VALUES (?, ?, ?)").run(
+        fingerprint,
+        title,
+        at,
+      );
+    },
+    recentAlerts(since) {
+      const rows = db
+        .prepare("SELECT title FROM alerts WHERE sent_at >= ? ORDER BY sent_at, rowid")
+        .all(since) as { title: string }[];
+      return rows.map((r) => r.title);
+    },
+    getState(key) {
+      const r = db.prepare("SELECT value FROM state WHERE key = ?").get(key) as
+        { value: string } | undefined;
+      return r?.value ?? null;
+    },
+    setState(key, value) {
+      db.prepare(
+        "INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      ).run(key, value);
     },
     close() {
       db.close();
