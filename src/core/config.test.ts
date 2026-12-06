@@ -65,3 +65,12 @@ describe("parseConfig", () => {
     expect(parseConfig("hello").ok).toBe(false);
   });
 });
+
+describe("parseConfig: models", () => {
+  it("rejects a model without a known price (cost safety)", () => {
+    const r = parseConfig({ models: { triage: "some-other-model", digest: "claude-sonnet-5-5" } });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.errors.some((e) => e.path === "models.triage")).toBe(true);
+  });
+});

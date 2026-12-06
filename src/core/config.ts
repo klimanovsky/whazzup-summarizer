@@ -2,6 +2,7 @@
  * Service settings (SPEC §3). Pure validation, no I/O.
  */
 import { z } from "zod";
+import { PRICED_MODELS } from "./budget.js";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const time = z.string().regex(TIME, "Expected a time in HH:MM (24-hour) format");
@@ -33,7 +34,7 @@ export const configSchema = z
     mark_as_read: z.enum(["after_capture", "after_digest", "never"]).default("after_capture"),
     email: z.strictObject({ to: z.email().optional() }).default({}),
     models: z
-      .strictObject({ triage: z.string().min(1), digest: z.string().min(1) })
+      .strictObject({ triage: z.enum(PRICED_MODELS), digest: z.enum(PRICED_MODELS) })
       .default({ triage: "claude-haiku-5-5", digest: "claude-sonnet-5-5" }),
     budget: z
       .strictObject({ daily_usd: z.number().positive().max(MAX_DAILY_BUDGET_USD) })
