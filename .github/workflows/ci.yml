@@ -12,13 +12,30 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# This repository uses Git's SHA-256 object format, which actions/checkout does not support yet,
+# so each job checks out the triggering ref with plain git.
+env:
+  CHECKOUT: |
+    set -euo pipefail
+    git init -q --object-format=sha256 .
+    git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+    auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+    depth_arg=()
+    if [ "${DEPTH:-1}" != "0" ]; then depth_arg=(--depth="${DEPTH:-1}"); fi
+    git -c http.extraheader="$auth" fetch -q --no-tags "${depth_arg[@]}" origin "+${GITHUB_REF}:refs/remotes/origin/ci"
+    git checkout -q --detach refs/remotes/origin/ci
+    git log -1 --format='Checked out %H'
+
 jobs:
   check:
     name: Typecheck, lint, format, tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: bash -c "$CHECKOUT"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -36,9 +53,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - name: Checkout (full history)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOKEN: ${{ github.token }}
+          DEPTH: "0"
+        run: bash -c "$CHECKOUT"
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.28.0
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks
+      - name: Scan
+        run: gitleaks git --redact --verbose --exit-code 1 .
