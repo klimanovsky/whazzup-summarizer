@@ -1,6 +1,6 @@
 # WhatsApp Group Digest — Specification
 
-Status: draft v0.6 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
+Status: draft v0.7 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
 Superseded approach: Android notification reader — see `docs/adr/0001-whatsapp-access.md`.
 
 ## 1. Purpose
@@ -115,7 +115,9 @@ Send read receipts for ingested messages of monitored groups, according to `mark
 ### 4.6 Email
 
 - Gmail SMTP with an App Password (needs Google 2-Step Verification).
-- Subjects: `[Digest]`, `[Follow-up]`, `[URGENT]`, `[Action needed]` + date + group names, for Gmail filters.
+- Subjects: `[Digest]`, `[Follow-up]`, `[URGENT]`, `[Action needed]` + local date + group names, for Gmail filters.
+- Fixed labels (headings, "deadline", "nothing new") are translated for Russian, English and Hebrew (right-to-left layout); other languages use English labels, while the model writes the content in the configured language.
+- Every email ends with a short footer: period covered, number of messages read, and today's model spend.
 - HTML body with plain-text alternative. Failed sends retry with backoff and are never dropped silently.
 
 ### 4.7 Cost control
