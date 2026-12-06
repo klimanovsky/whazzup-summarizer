@@ -1,0 +1,146 @@
+# WhatsApp Group Digest — Specification
+
+Status: draft v0.3 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
+Superseded approach: Android notification reader — see `docs/adr/0001-whatsapp-access.md`.
+
+## 1. Purpose
+
+Parents belong to many noisy WhatsApp groups (school, kindergarten, clubs), often without icons, where important action items get lost. This service reads selected groups and delivers by email:
+
+- **Daily digest** at a configurable time (default 21:00): per-group summary plus action items.
+- **Follow-up** at a configurable time (default 23:00): only if something important arrived after the digest.
+- **Urgent alerts** during the day: hourly checks; immediate email when a time-critical action item appears (register for an event, send a signed permission, pay by tomorrow).
+
+Email (Gmail) is the only output channel, so items can be forwarded, snoozed and labeled.
+
+## 2. Hard constraints
+
+1. **Connection.** The service links to the user's personal WhatsApp account as a _linked device_ (like WhatsApp Web) using the open-source Baileys library. This is not an official WhatsApp API; the user accepted the risk of account restrictions. To minimize risk the service is **read-only**:
+   - never sends messages, reactions, statuses or presence updates; the only outgoing actions allowed are read receipts for monitored groups (§5.3) and the protocol traffic Baileys needs to stay connected;
+   - presence is always "unavailable" (the phone keeps showing notifications);
+   - no bulk history scraping beyond what WhatsApp syncs to a new linked device.
+     A code-level guard enforces this: the socket wrapper exposes no send method, and a test fails if one is added.
+2. **Local first.** Runs on the user's Mac. Outbound network: WhatsApp, the LLM API, the mail server. Later move to a small server must need configuration only.
+3. **Bounded cost.** LLM is called only when there are new messages. A hard daily spend cap is enforced in the service, in addition to the monthly limit in the Anthropic Console.
+4. **Privacy.** Message content leaves the machine only to the LLM API and the user's own mailbox. No analytics, no content in logs, no secrets in the repository. Session keys and the database stay in a local data directory outside the repo.
+5. **Open-source ready.** All user-specific values are settings, not code.
+
+## 3. Settings (edited in the dashboard, stored in `config.yaml`, validated on save and on start)
+
+| Setting                 | Default           | Notes                                                                    |
+| ----------------------- | ----------------- | ------------------------------------------------------------------------ |
+| `groups`                | none              | Group names or IDs; `wad groups` lists the account's groups to pick from |
+| `language`              | ru                | Output language; group content may be any language (mostly Hebrew)       |
+| `timezone`              | Asia/Jerusalem    | IANA name                                                                |
+| `digest_time`           | 21:00             |                                                                          |
+| `followup_time`         | 23:00             | `off` to disable                                                         |
+| `urgent_check_interval` | 60m               |                                                                          |
+| `urgent_window`         | 07:00–23:00       | Outside it, urgent items wait for the window start                       |
+| `mark_as_read`          | after_capture     | `after_capture` / `after_digest` / `never`                               |
+| `email.to`              | —                 |                                                                          |
+| `models.triage`         | claude-haiku-5-5  | Cheap, hourly                                                            |
+| `models.digest`         | claude-sonnet-5-5 | Quality for the evening summary                                          |
+| `budget.daily_usd`      | 0.50              | Hard stop; a notice email is sent once when reached                      |
+
+Secrets (Anthropic API key, Gmail app password) come from the macOS Keychain, or environment variables on a server. Never from `config.yaml`.
+
+## 4. Components (Node.js LTS, TypeScript, SQLite)
+
+```
+Baileys socket ─► Ingest ─► SQLite (messages, groups, items, alerts, spend, runs)
+                    └─► read receipts (monitored groups only)
+Scheduler ─► hourly: Triage (LLM) ─► Mailer [URGENT]
+          ─► digest_time: Digest (LLM) ─► Mailer [Digest]
+          ─► followup_time: Follow-up (LLM) ─► Mailer [Follow-up] (only if needed)
+```
+
+- `wa/` — the only module that imports Baileys. Read-only wrapper: connect, QR pairing, group list, message events, read receipts.
+- `core/` — pure logic: message normalization, dedup, scheduling rules, catch-up after sleep, prompt building, item fingerprinting, budget. Fully unit-tested, no I/O.
+- `llm/` — Anthropic SDK behind an interface; structured JSON output.
+- `mail/` — SMTP (Nodemailer) behind an interface.
+- `web/` — local dashboard (§4.8).
+- `cli/` — minimal: `wad install`, `wad uninstall`, `wad run`, `wad open` (opens the dashboard). Everything else is in the dashboard.
+
+### 4.1 Ingest
+
+- Store text messages from monitored groups only: group, sender name, timestamp, text, quoted message, media type + caption. Media files are not downloaded.
+- Handle edits and deletions (update/mark the stored message).
+- Messages missed while the Mac slept are delivered by WhatsApp on reconnect and ingested like live ones.
+- Connection loss: reconnect with backoff. If the session is logged out (QR needed), send one email `[Action needed] Re-link WhatsApp` with instructions.
+
+### 4.2 Scheduling and sleep
+
+- Jobs are idempotent and keyed by (job, period). On wake, the scheduler runs the jobs whose time has passed and that have not run, once (e.g. a 21:00 digest runs at 21:40 if the Mac woke then).
+- Recommended: keep the Mac awake on power (documented setup); the service also holds a `caffeinate` assertion while running.
+
+### 4.3 Mark as read
+
+Send read receipts for ingested messages of monitored groups, according to `mark_as_read`. Never for other chats.
+
+### 4.4 Urgent triage
+
+- Runs each interval only if there are new, untriaged messages.
+- Input: new messages plus recent context from the same group.
+- Output (structured JSON): items `{group, title, action, deadline, urgency: urgent|normal, source_message_ids}`.
+- **Urgent** = needs the user's action within ~48 hours, a same/next-day schedule change, or safety. Examples: registration deadline, permission slip, payment due, "bring X tomorrow", class cancelled tomorrow.
+- Each urgent item is emailed once (dedup by fingerprint); several items in one run share one email.
+
+### 4.5 Digest and follow-up
+
+- Digest covers messages since the previous digest. Order: action items with deadlines (all groups), then a section per group with the group name prominent, a short summary and notable messages. Key items keep a short original-language quote.
+- Follow-up covers messages since the digest; sent only if it has at least one action item.
+- No messages: one-line "nothing new" digest (setting: send or skip).
+
+### 4.6 Email
+
+- Gmail SMTP with an App Password (needs Google 2-Step Verification).
+- Subjects: `[Digest]`, `[Follow-up]`, `[URGENT]`, `[Action needed]` + date + group names, for Gmail filters.
+- HTML body with plain-text alternative. Failed sends retry with backoff and are never dropped silently.
+
+### 4.7 Cost control
+
+- Prices (2026-11): Haiku 5.5 $0.10 / $0.50 per MTok in/out; Sonnet 5.5 $2 / $10.
+- Estimate for ~10 groups, ~200 messages/day: triage < $0.01/day; digest + follow-up ≈ $0.10/day. Expected ≈ $3/month.
+- Spend tracked from API `usage` per call; calls refused once the daily cap is reached.
+- Stable system prompts for prompt caching.
+
+### 4.8 Local dashboard
+
+- Served by the service at `http://localhost:4747`, bound to `127.0.0.1` only. Protected by a random token stored in the Keychain; `wad open` opens the dashboard with it.
+- **Status:** WhatsApp connected / needs re-link, last message received, next scheduled runs, LLM spend today and this month vs budget, last emails sent.
+- **Link WhatsApp:** shows the QR code for pairing; unlink button.
+- **Groups:** list of the account's groups with checkboxes and a search box; per group: last activity.
+- **Settings:** every §3 setting with form controls (language and timezone as dropdowns, times as time pickers). Validation errors shown inline.
+- **Secrets:** fields for the Anthropic API key and Gmail App Password; written to the Keychain, never shown again.
+- **Actions:** "Send test email", "Send digest now", "Run urgent check now", "Preview digest" (shown in the page, not sent).
+- No message content is shown except in the digest preview.
+- Simple server-rendered pages, no build step for the frontend.
+
+### 4.9 Install and run on macOS
+
+- One-time install: one terminal command (documented in README) installs the service and registers a **launchd LaunchAgent**; the dashboard then opens in the browser. No further terminal use.
+- The LaunchAgent starts the service at login and restarts it if it crashes. Logs (no message content) go to `~/Library/Logs/whazzup-summarizer/`.
+- Data directory: `~/Library/Application Support/whazzup-summarizer/` (session keys, SQLite DB, config).
+- When the Mac sleeps the service pauses; on wake it reconnects and catches up (§4.2).
+- `wad uninstall` removes the LaunchAgent; data is kept unless `--purge`.
+
+## 5. Development process
+
+- **Spec-driven:** every feature starts with a spec change with acceptance criteria.
+- **TDD:** a failing test precedes every behavior change (Vitest). Baileys, LLM, mail and clock are faked in tests; tests never hit real services.
+- **Git:** protected `main`; branches and pull requests; green CI required to merge.
+- **CI (GitHub Actions):** typecheck, ESLint, Prettier check, tests, coverage gate (≥ 85% on `core/`), dependency audit, secret scan, read-only guard test.
+- **CD:** a version tag builds and publishes a release; the Mac service updates itself from the latest release on restart (opt-in).
+- **AI guardrails (`CLAUDE.md`):** never add send capabilities to `wa/`; never commit secrets or real message data; never log message content; never weaken or skip tests to get green; update this spec with every behavior change.
+
+## 6. Milestones
+
+1. Spec, repository, CI skeleton, guardrails.
+2. Ingest: linking, group selection, storage, read receipts, reconnect.
+3. Triage, digest, follow-up, email, budget, catch-up after sleep.
+4. Dashboard, macOS service (launchd), install script, release pipeline.
+
+## 7. Open questions
+
+- Gmail sending: App Password (simple) vs Gmail API OAuth (no password, more setup). Default: App Password.
+- Whether to download and describe images (e.g. a photo of a permission form). Off in v1; cost impact to be measured.

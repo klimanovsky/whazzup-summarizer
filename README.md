@@ -1,1 +1,30 @@
 # whazzup-summarizer
+
+Daily digests and urgent alerts from selected WhatsApp groups, delivered to your email.
+
+Built for busy parents with many school and kindergarten groups: every evening you get a summary with action items, a follow-up later if something new came in, and an immediate email during the day when something needs your action soon (register by tomorrow, send a signed permission, pay a fee).
+
+> **Status:** early development. Not usable yet.
+
+## How it works
+
+- Runs on your Mac as a background service with a local dashboard for settings.
+- Connects to your WhatsApp as a linked device (like WhatsApp Web) using [Baileys](https://github.com/WhiskeySockets/Baileys), **read-only**: it never sends messages.
+- Summarizes with Claude (Anthropic API) and sends emails through Gmail.
+
+> **Warning:** Baileys is not an official WhatsApp API. Using it may violate WhatsApp's terms and can lead to account restrictions. Use at your own risk.
+
+## Documentation
+
+- [Specification](docs/SPEC.md)
+- [Architecture decisions](docs/adr/)
+- [Rules for AI contributors](CLAUDE.md)
+
+## Development
+
+Requires Node.js 22+.
+
+```sh
+npm ci
+npm run check   # typecheck, lint, format, tests with coverage
+```
