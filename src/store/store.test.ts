@@ -96,3 +96,70 @@ describe("store", () => {
     second.close();
   });
 });
+
+describe("store: jobs, spend, alerts, state, triage", () => {
+  let store: Store;
+  beforeEach(() => {
+    store = openStore(":memory:");
+  });
+  afterEach(() => store.close());
+
+  it("records job runs per date", () => {
+    expect(store.lastRun("digest", "2026-12-06")).toBeNull();
+    store.recordRun("digest", "2026-12-06", NOW);
+    store.recordRun("digest", "2026-12-06", NOW + 5);
+    expect(store.lastRun("digest", "2026-12-06")).toBe(NOW + 5);
+    expect(store.lastRun("followup", "2026-12-06")).toBeNull();
+  });
+
+  it("sums spend per local date", () => {
+    store.addSpend({
+      date: "2026-12-06",
+      model: "claude-haiku-5-5",
+      purpose: "urgent",
+      usd: 0.01,
+      at: NOW,
+    });
+    store.addSpend({
+      date: "2026-12-06",
+      model: "claude-sonnet-5-5",
+      purpose: "digest",
+      usd: 0.1,
+      at: NOW,
+    });
+    store.addSpend({
+      date: "2026-12-05",
+      model: "claude-haiku-5-5",
+      purpose: "urgent",
+      usd: 1,
+      at: NOW,
+    });
+    expect(store.spentOn("2026-12-06")).toBeCloseTo(0.11);
+    expect(store.spentOn("2026-12-07")).toBe(0);
+  });
+
+  it("remembers sent alerts", () => {
+    expect(store.alertSent("fp1")).toBe(false);
+    store.recordAlert("fp1", "Permission slip", NOW);
+    expect(store.alertSent("fp1")).toBe(true);
+    store.recordAlert("fp2", "Old", NOW - 100);
+    expect(store.recentAlerts(NOW - 10)).toEqual(["Permission slip"]);
+  });
+
+  it("stores key-value state", () => {
+    expect(store.getState("first_started_at")).toBeNull();
+    store.setState("first_started_at", "123");
+    store.setState("first_started_at", "456");
+    expect(store.getState("first_started_at")).toBe("456");
+  });
+
+  it("tracks which messages were triaged", () => {
+    store.saveMessage(msg("A"), NOW);
+    store.saveMessage(msg("B"), NOW);
+    store.saveMessage(msg("C", { groupJid: "2@g.us" }), NOW);
+    expect(store.untriagedMessages([GROUP]).map((m) => m.id)).toEqual(["A", "B"]);
+    store.markTriaged([{ groupJid: GROUP, id: "A" }]);
+    expect(store.untriagedMessages([GROUP]).map((m) => m.id)).toEqual(["B"]);
+    expect(store.untriagedMessages([])).toEqual([]);
+  });
+});
