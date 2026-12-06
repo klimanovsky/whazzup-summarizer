@@ -1,6 +1,6 @@
 # WhatsApp Group Digest — Specification
 
-Status: draft v0.3 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
+Status: draft v0.4 (2026-12-06). Source of truth for behavior. Any behavior change updates this spec first.
 Superseded approach: Android notification reader — see `docs/adr/0001-whatsapp-access.md`.
 
 ## 1. Purpose
@@ -63,10 +63,27 @@ Scheduler ─► hourly: Triage (LLM) ─► Mailer [URGENT]
 
 ### 4.1 Ingest
 
-- Store text messages from monitored groups only: group, sender name, timestamp, text, quoted message, media type + caption. Media files are not downloaded.
-- Handle edits and deletions (update/mark the stored message).
-- Messages missed while the Mac slept are delivered by WhatsApp on reconnect and ingested like live ones.
-- Connection loss: reconnect with backoff. If the session is logged out (QR needed), send one email `[Action needed] Re-link WhatsApp` with instructions.
+**Group selection.** Each entry of `groups` matches a group by its WhatsApp ID (`...@g.us`) or by its name (case-insensitive, Unicode-normalized, surrounding spaces ignored). An entry that matches no group, or a name shared by several groups, selects nothing and is reported in the dashboard (the user then picks by ID).
+
+**What is stored.** Only messages from selected groups (IDs ending in `@g.us`); never private chats, status updates or broadcasts. Per message:
+
+| Field                          | Notes                                                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| group ID, message ID           | Primary key; a repeated delivery of the same message is ignored                                                              |
+| sender ID, sender display name | Display name may be missing                                                                                                  |
+| from me                        | The owner's own messages are kept as context                                                                                 |
+| timestamp                      | Seconds since epoch, as sent by WhatsApp                                                                                     |
+| kind                           | `text`, `image`, `video`, `document`, `audio`, `sticker`, `poll`, `location`, `contact`, `other`                             |
+| text                           | Text or caption; poll question and options; document file name; location name; contact name. Empty for media without caption |
+| quoted message ID              | When the message replies to another one                                                                                      |
+| edited at / deleted            | Edits replace the text; deletions keep the row, mark it deleted and clear the text                                           |
+| read receipt sent              | See §4.3                                                                                                                     |
+
+Media files are not downloaded. Reactions are ignored. Wrapped messages (disappearing, view-once, document with caption) are unwrapped.
+
+**History.** Messages WhatsApp delivers late (after sleep or reconnection) are stored like live ones. Of the history WhatsApp sends when the device is first linked, only messages from the last 24 hours are stored.
+
+**Connection.** Reconnect with backoff. If the session is logged out (QR needed), send one email `[Action needed] Re-link WhatsApp` with instructions.
 
 ### 4.2 Scheduling and sleep
 
