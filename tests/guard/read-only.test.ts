@@ -38,6 +38,13 @@ const FORBIDDEN_CALLS = [
   'sendPresenceUpdate("composing"',
 ];
 
+/**
+ * The Telegram adapter (ADR 0002) calls the Bot API method named `sendMessage`. It is the only
+ * file allowed to contain that name, and the test below keeps it away from WhatsApp code.
+ */
+const TELEGRAM_ADAPTER = join("src", "notify", "telegram.ts");
+const TELEGRAM_ONLY_CALLS = ["sendMessage"];
+
 const BAILEYS_IMPORT =
   /from\s+["'](baileys|@whiskeysockets\/[^"']+)["']|require\(\s*["'](baileys|@whiskeysockets\/[^"']+)["']\s*\)|import\(\s*["'](baileys|@whiskeysockets\/[^"']+)["']\s*\)/;
 
@@ -59,10 +66,21 @@ describe("read-only WhatsApp guard", () => {
   it("never uses WhatsApp methods that send or modify anything", () => {
     const offenders = files.flatMap((f) => {
       const text = readFileSync(f, "utf8");
-      return FORBIDDEN_CALLS.filter((call) => text.includes(call)).map(
-        (call) => `${relative(ROOT, f)}: ${call}`,
-      );
+      const allowed = relative(ROOT, f) === TELEGRAM_ADAPTER ? TELEGRAM_ONLY_CALLS : [];
+      return FORBIDDEN_CALLS.filter((call) => !allowed.includes(call))
+        .filter((call) => text.includes(call))
+        .map((call) => `${relative(ROOT, f)}: ${call}`);
     });
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps the Telegram adapter away from WhatsApp: it imports only core code and Node built-ins", () => {
+    const text = readFileSync(join(ROOT, TELEGRAM_ADAPTER), "utf8");
+    const imports = [...text.matchAll(/(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g)].map(
+      (m) => m[1],
+    );
+    expect(imports.length).toBeGreaterThan(0);
+    const offenders = imports.filter((i) => !i?.startsWith("../core/") && !i?.startsWith("node:"));
     expect(offenders).toEqual([]);
   });
 });
