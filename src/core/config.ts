@@ -32,7 +32,6 @@ export const configSchema = z
       .refine((w) => w.start < w.end, "Window end must be after its start")
       .default({ start: "07:00", end: "23:00" }),
     mark_as_read: z.enum(["after_capture", "after_digest", "never"]).default("after_capture"),
-    email: z.strictObject({ to: z.email().optional() }).default({}),
     models: z
       .strictObject({ triage: z.enum(PRICED_MODELS), digest: z.enum(PRICED_MODELS) })
       .default({ triage: "claude-haiku-5-5", digest: "claude-sonnet-5-5" }),

@@ -12,15 +12,15 @@ import {
   triageResultSchema,
   type DigestResult,
 } from "../core/prompts.js";
+import type { Footer } from "../core/labels.js";
 import {
-  renderDigest,
-  renderNotice,
-  renderUrgent,
-  type Email,
-  type Footer,
-} from "../core/render.js";
+  telegramDigest,
+  telegramNotice,
+  telegramUrgent,
+  type OutgoingMessage,
+} from "../core/telegram.js";
 import { localParts } from "../core/time.js";
-import type { Mailer } from "../mail/mailer.js";
+import { DeliveryError, type Notifier } from "../notify/telegram.js";
 import type { Store } from "../store/store.js";
 import type { Logger } from "./ingest.js";
 import type { LlmFailure, LlmRunner } from "./llm-runner.js";
@@ -36,7 +36,7 @@ export interface Jobs {
 export interface JobDeps {
   store: Store;
   llm: LlmRunner;
-  mailer: Mailer;
+  notifier: Notifier;
   config(): Config;
   now(): number;
   log: Logger;
@@ -55,7 +55,8 @@ const STATE = {
   coveredUntil: "digest_covered_until",
   budgetNotice: "budget_notice_date",
   relinkNotice: "relink_notice_sent",
-  outbox: "outbox",
+  // Not "outbox": that key held emails in the format used before Telegram (ADR 0002).
+  outbox: "telegram_outbox",
 } as const;
 
 export function createJobs(deps: JobDeps): Jobs {
@@ -68,18 +69,26 @@ export function createJobs(deps: JobDeps): Jobs {
   };
   const groupNames = () => new Map(store.listGroups().map((g) => [g.jid, g.name]));
 
-  function readOutbox(): Email[] {
-    return JSON.parse(store.getState(STATE.outbox) ?? "[]") as Email[];
+  function readOutbox(): OutgoingMessage[] {
+    return JSON.parse(store.getState(STATE.outbox) ?? "[]") as OutgoingMessage[];
   }
 
-  async function send(email: Email): Promise<void> {
+  function writeOutbox(outbox: OutgoingMessage[]): void {
+    store.setState(STATE.outbox, JSON.stringify(outbox));
+  }
+
+  /** What is left to send after a failure: only the undelivered parts when known. */
+  const undelivered = (message: OutgoingMessage, error: unknown) =>
+    error instanceof DeliveryError ? error.remaining : message;
+
+  async function send(message: OutgoingMessage): Promise<void> {
     try {
-      await deps.mailer.send(email);
-      log.info("email_sent", { kind: email.subject.split(" ")[0] ?? "" });
-    } catch {
-      const outbox = [...readOutbox(), email];
-      store.setState(STATE.outbox, JSON.stringify(outbox));
-      log.warn("email_queued", { pending: outbox.length });
+      await deps.notifier.send(message);
+      log.info("message_sent", { kind: message.kind, parts: message.parts.length });
+    } catch (error) {
+      const outbox = [...readOutbox(), undelivered(message, error)];
+      writeOutbox(outbox);
+      log.warn("message_queued", { kind: message.kind, pending: outbox.length });
     }
   }
 
@@ -88,7 +97,7 @@ export function createJobs(deps: JobDeps): Jobs {
     const today = localDate(deps.now());
     if (store.getState(STATE.budgetNotice) === today) return;
     store.setState(STATE.budgetNotice, today);
-    await send(renderNotice({ kind: "budget", language: deps.config().language, date: today }));
+    await send(telegramNotice({ kind: "budget", language: deps.config().language, date: today }));
   }
 
   function footer(from: number, to: number, messages: number): Footer {
@@ -150,7 +159,7 @@ export function createJobs(deps: JobDeps): Jobs {
       });
       if (urgent.length > 0) {
         await send(
-          renderUrgent({
+          telegramUrgent({
             items: urgent,
             language: config.language,
             date: localDate(now),
@@ -201,7 +210,7 @@ export function createJobs(deps: JobDeps): Jobs {
         (messages.length === 0 || (result !== null && result.nothing_important));
       if (!nothingToSay) {
         await send(
-          renderDigest({
+          telegramDigest({
             result,
             mode,
             language: config.language,
@@ -220,15 +229,16 @@ export function createJobs(deps: JobDeps): Jobs {
     async flushOutbox() {
       const pending = readOutbox();
       let delivered = 0;
-      for (const email of pending) {
+      for (const message of pending) {
         try {
-          await deps.mailer.send(email);
+          await deps.notifier.send(message);
           delivered++;
-        } catch {
-          break;
+        } catch (error) {
+          writeOutbox([undelivered(message, error), ...pending.slice(delivered + 1)]);
+          return delivered;
         }
       }
-      if (delivered > 0) store.setState(STATE.outbox, JSON.stringify(pending.slice(delivered)));
+      if (delivered > 0) writeOutbox([]);
       return delivered;
     },
 
@@ -237,7 +247,7 @@ export function createJobs(deps: JobDeps): Jobs {
       store.setState(STATE.relinkNotice, "1");
       const config = deps.config();
       await send(
-        renderNotice({ kind: "relink", language: config.language, date: localDate(deps.now()) }),
+        telegramNotice({ kind: "relink", language: config.language, date: localDate(deps.now()) }),
       );
     },
 

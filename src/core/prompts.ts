@@ -148,7 +148,7 @@ function normalizeKey(text: string): string {
     .trim();
 }
 
-/** Stable identity of an action item, used to email each urgent item once. */
+/** Stable identity of an action item, used to send each urgent item once. */
 export function itemFingerprint(item: {
   group: string;
   title: string;
