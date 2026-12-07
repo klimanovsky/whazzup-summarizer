@@ -2,8 +2,8 @@
  * Developer smoke test: link WhatsApp, list groups, store messages of selected groups.
  * Prints group names and counts only, never message text.
  *
- *   npm run dev                      # uses <data dir>/config.json if present
- *   WAD_DATA_DIR=./data npm run dev  # custom data directory
+ *   pnpm dev                         # uses <data dir>/config.json if present
+ *   WAD_DATA_DIR=./data pnpm dev     # custom data directory
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";

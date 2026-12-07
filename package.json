@@ -4,20 +4,21 @@
   "private": true,
   "description": "Daily digests and urgent alerts from selected WhatsApp groups, delivered by email.",
   "type": "module",
+  "packageManager": "pnpm@10.29.3",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "npm run build && node dist/cli/dev.js",
-    "start": "npm run build && node dist/cli/run.js",
+    "dev": "pnpm build && node dist/cli/dev.js",
+    "start": "pnpm build && node dist/cli/run.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test:coverage"
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test:coverage"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -39,5 +40,12 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "ignoredBuiltDependencies": [
+      "baileys",
+      "fsevents",
+      "protobufjs"
+    ]
   }
 }

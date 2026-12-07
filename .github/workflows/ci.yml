@@ -36,17 +36,19 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: bash -c "$CHECKOUT"
+      # Installs the pnpm version pinned in package.json "packageManager".
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run format:check
-      - run: npm run test:coverage
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test:coverage
       - name: Dependency audit
-        run: npm audit --audit-level=high
+        run: pnpm audit --audit-level high
 
   secrets:
     name: Secret scan

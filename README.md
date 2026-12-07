@@ -22,13 +22,13 @@ Built for busy parents with many school and kindergarten groups: every evening y
 
 ## Development
 
-Requires Node.js 22+.
+Requires Node.js 22+ and pnpm 10 (`brew install pnpm` or `corepack enable`).
 
 ```sh
-npm ci
-npm run check   # typecheck, lint, format, tests with coverage
-npm run dev     # smoke test: link WhatsApp by QR, list groups, store messages
-npm start       # full service (needs ANTHROPIC_API_KEY, WAD_GMAIL_USER, WAD_GMAIL_APP_PASSWORD)
+pnpm install
+pnpm check     # typecheck, lint, format, tests with coverage
+pnpm dev       # smoke test: link WhatsApp by QR, list groups, store messages
+pnpm start     # full service (needs ANTHROPIC_API_KEY, WAD_GMAIL_USER, WAD_GMAIL_APP_PASSWORD)
 ```
 
-`npm run dev` keeps its data in `~/Library/Application Support/whazzup-summarizer/` (override with `WAD_DATA_DIR`). To select groups before the dashboard exists, put `{"groups": ["Group name or id"]}` in `config.json` there.
+`pnpm dev` keeps its data in `~/Library/Application Support/whazzup-summarizer/` (override with `WAD_DATA_DIR`). To select groups before the dashboard exists, put `{"groups": ["Group name or id"]}` in `config.json` there.

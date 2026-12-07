@@ -1,5 +1,6 @@
 version: 2
 updates:
+  # "npm" also covers pnpm projects: Dependabot updates pnpm-lock.yaml.
   - package-ecosystem: npm
     directory: /
     schedule:
