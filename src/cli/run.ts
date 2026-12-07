@@ -1,9 +1,10 @@
 /**
- * The service: WhatsApp ingest + scheduler + email (SPEC §4). Started by `pnpm start`
+ * The service: WhatsApp ingest + scheduler + Telegram delivery (SPEC §4). Started by `pnpm start`
  * (later by the launchd agent). Logs events and counts only, never message text.
  *
  * Secrets until the dashboard stores them in the Keychain (SPEC §4.8):
- *   ANTHROPIC_API_KEY, WAD_GMAIL_USER, WAD_GMAIL_APP_PASSWORD
+ *   ANTHROPIC_API_KEY, WAD_TELEGRAM_BOT_TOKEN
+ * On first start it shows a Telegram link to press Start (SPEC §4.6).
  * Data directory: WAD_DATA_DIR, default ~/Library/Application Support/whazzup-summarizer
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -16,10 +17,10 @@ import { createLlmRunner } from "../app/llm-runner.js";
 import { createScheduler } from "../app/scheduler.js";
 import { parseConfig } from "../core/config.js";
 import { createAnthropicClient } from "../llm/anthropic.js";
-import { createSmtpMailer, gmailTransport } from "../mail/mailer.js";
 import { openStore } from "../store/store.js";
 import { baileysSocketFactory } from "../wa/baileys.js";
 import { createConnection } from "../wa/connection.js";
+import { linkTelegram } from "./telegram-setup.js";
 
 const TICK_MS = 60_000;
 const out = (line: string) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
@@ -48,8 +49,7 @@ if (!parsed.ok) {
 }
 const config = parsed.config;
 const apiKey = requireEnv("ANTHROPIC_API_KEY");
-const gmailUser = requireEnv("WAD_GMAIL_USER");
-const gmailPassword = requireEnv("WAD_GMAIL_APP_PASSWORD");
+const telegramToken = requireEnv("WAD_TELEGRAM_BOT_TOKEN");
 
 const now = () => Math.floor(Date.now() / 1000);
 const log = {
@@ -58,10 +58,13 @@ const log = {
 };
 
 const store = openStore(join(dataDir, "messages.sqlite"));
-const mailer = createSmtpMailer(
-  { user: gmailUser, to: config.email.to ?? gmailUser },
-  gmailTransport(gmailUser, gmailPassword),
-);
+const notifier = await linkTelegram({
+  token: telegramToken,
+  store,
+  language: config.language,
+  log,
+  out,
+});
 const llm = createLlmRunner({
   client: createAnthropicClient(apiKey),
   store,
@@ -84,7 +87,7 @@ const ingest = createIngest({
 const jobs = createJobs({
   store,
   llm,
-  mailer,
+  notifier,
   config: () => config,
   now,
   log,

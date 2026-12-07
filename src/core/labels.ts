@@ -100,7 +100,7 @@ export function labelsFor(language: string): { labels: Labels; dir: "rtl" | "ltr
   return { labels: LABELS.en, dir: "ltr" };
 }
 
-/** Escapes text for HTML (email) and Telegram HTML alike. */
+/** Escapes text for Telegram HTML. */
 export function esc(text: string): string {
   return text
     .replaceAll("&", "&amp;")

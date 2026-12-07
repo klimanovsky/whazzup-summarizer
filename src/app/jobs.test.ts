@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig, type Config } from "../core/config.js";
 import type { StoredMessage } from "../core/messages.js";
 import type { DigestResult, TriageResult } from "../core/prompts.js";
-import type { Email } from "../core/render.js";
+import type { OutgoingMessage } from "../core/telegram.js";
 import { zonedToEpoch } from "../core/time.js";
-import type { Mailer } from "../mail/mailer.js";
+import { DeliveryError, TelegramApiError, type Notifier } from "../notify/telegram.js";
 import { openStore, type Store } from "../store/store.js";
 import { createJobs } from "./jobs.js";
 import type { LlmOutcome, LlmRunner } from "./llm-runner.js";
@@ -47,8 +47,8 @@ describe("jobs", () => {
   let store: Store;
   let config: Config;
   let now: number;
-  let sent: Email[];
-  let mailer: Mailer & { send: ReturnType<typeof vi.fn> };
+  let sent: OutgoingMessage[];
+  let notifier: Notifier & { send: ReturnType<typeof vi.fn> };
   let llmRun: ReturnType<typeof vi.fn>;
   let flushReceipts: ReturnType<typeof vi.fn>;
   const log = { info: vi.fn(), warn: vi.fn() };
@@ -62,7 +62,7 @@ describe("jobs", () => {
     return createJobs({
       store,
       llm,
-      mailer,
+      notifier,
       config: () => config,
       now: () => now,
       log,
@@ -79,9 +79,9 @@ describe("jobs", () => {
     config = r.config;
     now = at("10:00");
     sent = [];
-    mailer = {
-      send: vi.fn(async (e: Email) => {
-        sent.push(e);
+    notifier = {
+      send: vi.fn(async (m: OutgoingMessage) => {
+        sent.push(m);
       }),
     };
     llmRun = vi.fn();
@@ -98,7 +98,7 @@ describe("jobs", () => {
       expect(store.getState("last_urgent_check_at")).toBe(String(now));
     });
 
-    it("emails urgent items once and marks messages as triaged", async () => {
+    it("sends urgent items once and marks messages as triaged", async () => {
       store.saveMessage(msg("A", at("09:30")), now);
       setOutcome({
         ok: true,
@@ -108,8 +108,9 @@ describe("jobs", () => {
       });
       await jobs().urgentCheck();
       expect(sent).toHaveLength(1);
-      expect(sent[0]?.subject).toBe("[URGENT] 2026-12-06 · Class 3B");
-      expect(sent[0]?.text).not.toContain("Later");
+      expect(sent[0]?.kind).toBe("urgent");
+      expect(sent[0]?.parts[0]).toMatch(/^🚨 <b>Срочно<\/b> · 2026-12-06 · Class 3B\n/);
+      expect(sent[0]?.parts.join("")).not.toContain("Later");
       expect(store.untriagedMessages([G])).toEqual([]);
       const call = llmRun.mock.calls[0];
       expect(call?.[0]).toBe("urgent");
@@ -122,7 +123,7 @@ describe("jobs", () => {
       expect(llmRun.mock.calls[1]?.[1].user).toContain("Sign permission");
     });
 
-    it("sends no email when nothing is urgent", async () => {
+    it("sends nothing when nothing is urgent", async () => {
       store.saveMessage(msg("A", at("09:30")), now);
       setOutcome({ ok: true, data: { items: [] } });
       await jobs().urgentCheck();
@@ -137,7 +138,8 @@ describe("jobs", () => {
       await jobs().urgentCheck();
       expect(store.untriagedMessages([G])).toHaveLength(1);
       expect(sent).toHaveLength(1);
-      expect(sent[0]?.subject).toMatch(/^\[Action needed\] 2026-12-06 · /);
+      expect(sent[0]?.kind).toBe("notice");
+      expect(sent[0]?.parts[0]).toMatch(/^⚠️ <b>Дневной бюджет исчерпан<\/b> · 2026-12-06/);
     });
 
     it("gives up on messages the model refuses, so they are not retried forever", async () => {
@@ -169,7 +171,9 @@ describe("jobs", () => {
       expect(request).toMatchObject({ model: "claude-sonnet-5-5", effort: "medium" });
       expect(request.user).toContain("text A");
       expect(request.user).not.toContain("text OLD");
-      expect(sent[0]?.subject).toBe("[Digest] 2026-12-06 · 1 action item(s)");
+      expect(sent[0]?.kind).toBe("digest");
+      expect(sent[0]?.parts[0]).toMatch(/^📋 <b>Сводка<\/b> · 2026-12-06\n/);
+      expect(sent[0]?.parts.join("")).toContain("Sign permission");
       expect(store.lastRun("digest", "2026-12-06")).toBe(now);
     });
 
@@ -184,13 +188,13 @@ describe("jobs", () => {
       const followup = llmRun.mock.calls[1]?.[1];
       expect(followup.user).toContain("text B");
       expect(followup.user).not.toContain("text A");
-      expect(sent[1]?.subject).toMatch(/^\[Follow-up\]/);
+      expect(sent[1]?.kind).toBe("followup");
     });
 
     it("sends a short 'nothing new' digest without calling the model", async () => {
       await jobs().digest("2026-12-06", "digest");
       expect(llmRun).not.toHaveBeenCalled();
-      expect(sent[0]?.subject).toBe("[Digest] 2026-12-06 · nothing new");
+      expect(sent[0]?.parts[0]).toContain("Новых сообщений нет.");
     });
 
     it("sends no follow-up when there is nothing new or nothing important", async () => {
@@ -207,7 +211,7 @@ describe("jobs", () => {
       store.saveMessage(msg("A", at("09:00")), now);
       setOutcome({ ok: false, reason: "invalid" });
       await jobs().digest("2026-12-06", "digest");
-      expect(sent[0]?.text).toContain("1");
+      expect(sent[0]?.parts.join("")).toContain("Could not summarize 1 message(s)");
       expect(store.lastRun("digest", "2026-12-06")).toBe(now);
     });
 
@@ -226,23 +230,46 @@ describe("jobs", () => {
   });
 
   describe("outbox", () => {
-    it("queues emails that fail to send and delivers them later", async () => {
-      mailer.send.mockRejectedValueOnce(new Error("smtp down"));
+    it("queues messages that fail to send and delivers them later", async () => {
+      notifier.send.mockRejectedValueOnce(new Error("offline"));
       now = at("21:00");
       await jobs().digest("2026-12-06", "digest");
       expect(sent).toEqual([]);
-      expect(log.warn).toHaveBeenCalledWith("email_queued", { pending: 1 });
+      expect(log.warn).toHaveBeenCalledWith("message_queued", { kind: "digest", pending: 1 });
       expect(await jobs().flushOutbox()).toBe(1);
       expect(sent).toHaveLength(1);
       expect(await jobs().flushOutbox()).toBe(0);
     });
 
-    it("keeps the queue when delivery fails again", async () => {
-      mailer.send.mockRejectedValue(new Error("smtp down"));
+    it("queues only the parts that were not delivered", async () => {
+      const remaining: OutgoingMessage = { kind: "notice", parts: ["second part"] };
+      notifier.send.mockRejectedValueOnce(
+        new DeliveryError(remaining, new TelegramApiError("sendMessage", 500)),
+      );
+      await jobs().notifyRelink();
+      expect(await jobs().flushOutbox()).toBe(1);
+      expect(sent).toEqual([remaining]);
+    });
+
+    it("keeps what is still undelivered when delivery fails again", async () => {
+      notifier.send.mockRejectedValue(new Error("offline"));
       await jobs().notifyRelink();
       expect(await jobs().flushOutbox()).toBe(0);
-      mailer.send.mockResolvedValue(undefined);
+      const rest: OutgoingMessage = { kind: "notice", parts: ["rest"] };
+      notifier.send.mockRejectedValueOnce(
+        new DeliveryError(rest, new TelegramApiError("sendMessage", 0)),
+      );
+      expect(await jobs().flushOutbox()).toBe(0);
+      notifier.send.mockImplementation(async (m: OutgoingMessage) => {
+        sent.push(m);
+      });
       expect(await jobs().flushOutbox()).toBe(1);
+      expect(sent).toEqual([rest]);
+    });
+
+    it("logs the kind of each message sent, never its text", async () => {
+      await jobs().notifyRelink();
+      expect(log.info).toHaveBeenCalledWith("message_sent", { kind: "notice", parts: 1 });
     });
   });
 

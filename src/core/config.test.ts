@@ -15,7 +15,6 @@ describe("parseConfig", () => {
       urgent_check_interval_minutes: 60,
       urgent_window: { start: "07:00", end: "23:00" },
       mark_as_read: "after_capture",
-      email: {},
       models: { triage: "claude-haiku-5-5", digest: "claude-sonnet-5-5" },
       budget: { daily_usd: 0.5 },
     });
@@ -31,7 +30,6 @@ describe("parseConfig", () => {
       urgent_check_interval_minutes: 30,
       urgent_window: { start: "08:00", end: "21:30" },
       mark_as_read: "never",
-      email: { to: "parent@example.com" },
       models: { triage: "claude-haiku-5-5", digest: "claude-haiku-5-5" },
       budget: { daily_usd: 0.2 },
     });
@@ -50,7 +48,7 @@ describe("parseConfig", () => {
       "urgent_window",
     ],
     ["bad mark_as_read option", { mark_as_read: "sometimes" }, "mark_as_read"],
-    ["invalid email", { email: { to: "not-an-email" } }, "email.to"],
+    ["email settings, removed with ADR 0002", { email: { to: "parent@example.com" } }, ""],
     ["zero budget", { budget: { daily_usd: 0 } }, "budget.daily_usd"],
     ["budget above safety ceiling", { budget: { daily_usd: 50 } }, "budget.daily_usd"],
     ["unknown key (typo protection)", { digets_time: "21:00" }, ""],
