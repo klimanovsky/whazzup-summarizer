@@ -141,6 +141,28 @@ describe("ingest", () => {
     expect(store.pendingReadReceipts([SELECTED])).toEqual([]);
   });
 
+  it("on reconnect retries receipts that failed earlier with after_capture", async () => {
+    markRead.mockRejectedValueOnce(new Error("offline"));
+    const i = ingest();
+    await i.refreshGroups();
+    await i.handleMessages([text("A")], "live");
+    expect(await i.resumeReceipts()).toBe(1);
+    expect(store.pendingReadReceipts([SELECTED])).toEqual([]);
+  });
+
+  it.each(["after_digest", "never"])(
+    "on reconnect marks nothing read with %s (SPEC §4.3)",
+    async (mode) => {
+      cfg = config({ mark_as_read: mode });
+      const i = ingest();
+      await i.refreshGroups();
+      await i.handleMessages([text("A")], "live");
+      expect(await i.resumeReceipts()).toBe(0);
+      expect(markRead).not.toHaveBeenCalled();
+      expect(store.pendingReadReceipts([SELECTED])).toHaveLength(1);
+    },
+  );
+
   it("flushes nothing when there is nothing pending", async () => {
     const i = ingest();
     await i.refreshGroups();

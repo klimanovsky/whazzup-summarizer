@@ -99,6 +99,10 @@ Media files are not downloaded. Reactions are ignored. Wrapped messages (disappe
 
 Send read receipts for ingested messages of monitored groups, according to `mark_as_read`. Never for other chats.
 
+- `after_capture`: right after messages are stored; receipts that failed are retried when WhatsApp reconnects.
+- `after_digest`: only after the evening digest is sent; never on connect or reconnect.
+- `never`: no receipts at all.
+
 ### 4.4 Urgent triage
 
 - Runs each interval only if there are new, untriaged messages.

@@ -34,7 +34,13 @@ export interface IngestResult {
 export interface Ingest {
   refreshGroups(): Promise<GroupSelection>;
   handleMessages(messages: IncomingMessage[], source: "live" | "history"): Promise<IngestResult>;
+  /** Sends every pending read receipt now, whatever the mode (used after the digest). */
   flushReceipts(): Promise<number>;
+  /**
+   * On (re)connect: retries receipts that failed earlier, only with `after_capture`.
+   * With `after_digest` or `never` it sends nothing (SPEC §4.3).
+   */
+  resumeReceipts(): Promise<number>;
   selectedGroups(): string[];
 }
 
@@ -106,6 +112,10 @@ export function createIngest(deps: IngestDeps): Ingest {
     },
 
     flushReceipts,
+
+    async resumeReceipts() {
+      return deps.config().mark_as_read === "after_capture" ? flushReceipts() : 0;
+    },
 
     selectedGroups() {
       return [...selected];
