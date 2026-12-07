@@ -23,7 +23,12 @@ export interface SocketLike {
 
 export type SocketFactory = (authDir: string) => Promise<SocketLike>;
 
-export type WaStatus = "connecting" | "qr" | "open" | "closed" | "logged_out";
+/**
+ * `closed`: a disconnect Baileys may still retry. The last three are final: the connection
+ * ends and will not be retried. `qr_expired`: no QR code was scanned in time (SPEC §4.1).
+ */
+export type WaStatus =
+  "connecting" | "qr" | "open" | "closed" | "logged_out" | "qr_expired" | "stopped";
 
 export interface WaHandlers {
   onQr(qr: string): void;
@@ -52,6 +57,7 @@ export function createConnection(
   handlers: WaHandlers,
 ): WaConnection {
   let socket: SocketLike | null = null;
+  let stopping = false;
 
   const requireSocket = (): SocketLike => {
     if (!socket) throw new Error("WhatsApp connection not started");
@@ -62,18 +68,29 @@ export function createConnection(
     async start() {
       const s = await factory(authDir);
       socket = s;
+      stopping = false;
+      let waitingForScan = false;
+      let finalReported = false;
       s.ev.on("connection.update", (update: ConnectionUpdate) => {
         if (update.qr) {
+          waitingForScan = true;
           handlers.onQr(update.qr);
           handlers.onStatus("qr");
         }
         if (update.connection === "connecting") handlers.onStatus("connecting");
         if (update.connection === "open") {
+          waitingForScan = false;
           void s.sendPresenceUpdate("unavailable").finally(() => handlers.onStatus("open"));
         }
         if (update.connection === "close") {
           const code = update.lastDisconnect?.error?.output?.statusCode;
-          handlers.onStatus(code === DisconnectReason.loggedOut ? "logged_out" : "closed");
+          if (code === DisconnectReason.loggedOut) {
+            finalReported = true;
+            handlers.onStatus("logged_out");
+          } else if (code === DisconnectReason.timedOut && waitingForScan) {
+            finalReported = true;
+            handlers.onStatus("qr_expired");
+          } else handlers.onStatus("closed");
         }
       });
       s.ev.on("messages.upsert", (event: { messages: IncomingMessage[] }) => {
@@ -82,9 +99,16 @@ export function createConnection(
       s.ev.on("messaging-history.set", (event: { messages: IncomingMessage[] }) => {
         handlers.onMessages(event.messages, "history");
       });
-      await s.connect();
+      // Baileys rejects connect() when the connection ends and will not be retried.
+      // That is reported as a status, never thrown: an uncaught rejection would crash the process.
+      try {
+        await s.connect();
+      } catch {
+        if (!stopping && !finalReported) handlers.onStatus("stopped");
+      }
     },
     async stop() {
+      stopping = true;
       await socket?.destroy();
       socket = null;
     },

@@ -74,17 +74,26 @@ connection = createConnection(baileysSocketFactory, join(dataDir, "auth"), {
       out(`Logged out. Delete ${join(dataDir, "auth")} and run again to re-link.`);
       process.exit(2);
     }
+    if (status === "qr_expired") {
+      out("The QR code was not scanned in time. Run `pnpm dev` again to get a new one.");
+      exitQuietly(1);
+    }
+    if (status === "stopped") {
+      out("The WhatsApp connection ended and will not be retried. Run `pnpm dev` again.");
+      exitQuietly(1);
+    }
   },
   onMessages(messages, source) {
     void ingest.handleMessages(messages, source);
   },
 });
 
-process.on("SIGINT", () => {
+function exitQuietly(code: number) {
   void connection.stop().finally(() => {
     store.close();
-    process.exit(0);
+    process.exit(code);
   });
-});
+}
+process.on("SIGINT", () => exitQuietly(0));
 
 await connection.start();
