@@ -110,6 +110,14 @@ connection = createConnection(baileysSocketFactory, join(dataDir, "auth"), {
         .then(() => scheduler.tick());
     }
     if (status === "logged_out") void jobs.notifyRelink();
+    if (status === "qr_expired") {
+      out("The QR code was not scanned in time. Run `pnpm start` again to get a new one.");
+      shutdown(1);
+    }
+    if (status === "stopped") {
+      out("The WhatsApp connection ended and will not be retried. Run `pnpm start` again.");
+      shutdown(1);
+    }
   },
   onMessages(messages, source) {
     void ingest.handleMessages(messages, source);
@@ -118,14 +126,14 @@ connection = createConnection(baileysSocketFactory, join(dataDir, "auth"), {
 
 const timer = setInterval(() => void scheduler.tick(), TICK_MS);
 
-function shutdown() {
+function shutdown(code = 0) {
   clearInterval(timer);
   void connection.stop().finally(() => {
     store.close();
-    process.exit(0);
+    process.exit(code);
   });
 }
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => shutdown());
+process.on("SIGTERM", () => shutdown());
 
 await connection.start();

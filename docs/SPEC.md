@@ -85,6 +85,8 @@ Media files are not downloaded. Reactions are ignored. Wrapped messages (disappe
 
 **Connection.** Reconnect with backoff. If the session is logged out (QR needed), send one email `[Action needed] Re-link WhatsApp` with instructions.
 
+**Linking.** While no session is linked, WhatsApp offers a few QR codes in turn (about a minute in total). If none is scanned, the linking attempt ends: the service does not crash, it says the QR code was not scanned in time and how to get a new one, and exits. Likewise, if the connection ends and will not be retried (for example another client took over the session), the service reports it and exits instead of crashing.
+
 ### 4.2 Scheduling and sleep
 
 - All times are local to `timezone` (daylight saving time included).

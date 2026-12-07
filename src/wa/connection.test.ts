@@ -133,6 +133,64 @@ describe("WhatsApp connection", () => {
     expect(socket.readMessages).not.toHaveBeenCalled();
   });
 
+  describe("when the connection ends for good", () => {
+    /** A socket whose connect() emits the given updates, then rejects like Baileys does. */
+    function endingSocket(updates: unknown[], statusCode: number) {
+      const { socket, emit } = fakeSocket();
+      socket.connect.mockImplementation(async () => {
+        for (const u of updates) emit("connection.update", u);
+        throw Object.assign(new Error("ended"), { output: { statusCode } });
+      });
+      const h = handlers();
+      const conn = createConnection(async () => socket, "/tmp/auth", h);
+      return { conn, h };
+    }
+    const close = (statusCode: number) => ({
+      connection: "close",
+      lastDisconnect: { error: { output: { statusCode } } },
+    });
+
+    it("reports QR codes that ran out without a scan instead of throwing", async () => {
+      const { conn, h } = endingSocket([{ qr: "Q1" }, { qr: "Q2" }, close(408)], 408);
+      await expect(conn.start()).resolves.toBeUndefined();
+      expect(h.onStatus.mock.calls.map((c) => c[0])).toEqual(["qr", "qr", "qr_expired"]);
+    });
+
+    it("treats a timeout after the session was open as an ordinary disconnect", async () => {
+      const { conn, h } = endingSocket([{ qr: "Q1" }, { connection: "open" }, close(408)], 408);
+      await conn.start();
+      await vi.waitFor(() => expect(h.onStatus).toHaveBeenCalledWith("open"));
+      expect(h.onStatus).toHaveBeenCalledWith("closed");
+      expect(h.onStatus).not.toHaveBeenCalledWith("qr_expired");
+    });
+
+    it("reports a connection that will not be retried instead of throwing", async () => {
+      const { conn, h } = endingSocket([close(440)], 440);
+      await expect(conn.start()).resolves.toBeUndefined();
+      expect(h.onStatus.mock.calls.map((c) => c[0])).toEqual(["closed", "stopped"]);
+    });
+
+    it("reports a logged-out session once, without throwing", async () => {
+      const { conn, h } = endingSocket([close(401)], 401);
+      await expect(conn.start()).resolves.toBeUndefined();
+      expect(h.onStatus.mock.calls.map((c) => c[0])).toEqual(["logged_out"]);
+    });
+
+    it("stays quiet when stopped while still connecting", async () => {
+      const { socket } = fakeSocket();
+      let fail: (e: Error) => void = () => {};
+      socket.connect.mockImplementation(() => new Promise<void>((_, reject) => (fail = reject)));
+      socket.destroy.mockImplementation(async () => fail(new Error("destroyed")));
+      const h = handlers();
+      const conn = createConnection(async () => socket, "/tmp/auth", h);
+      const started = conn.start();
+      await vi.waitFor(() => expect(socket.connect).toHaveBeenCalled());
+      await conn.stop();
+      await expect(started).resolves.toBeUndefined();
+      expect(h.onStatus).not.toHaveBeenCalled();
+    });
+  });
+
   it("refuses to use the socket before start and closes it on stop", async () => {
     const { socket } = fakeSocket();
     const conn = createConnection(async () => socket, "/tmp/auth", handlers());
