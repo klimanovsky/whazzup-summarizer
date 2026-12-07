@@ -59,7 +59,7 @@ Scheduler ─► hourly: Triage (LLM) ─► Mailer [URGENT]
 - `llm/` — Anthropic SDK behind an interface; structured JSON output.
 - `mail/` — SMTP (Nodemailer) behind an interface.
 - `web/` — local dashboard (§4.8).
-- `cli/` — minimal: `wad install`, `wad uninstall`, `wad run`, `wad open` (opens the dashboard). Everything else is in the dashboard. During development, `npm run dev` links WhatsApp in the terminal and prints groups and counts (never message text).
+- `cli/` — minimal: `wad install`, `wad uninstall`, `wad run`, `wad open` (opens the dashboard). Everything else is in the dashboard. During development, `pnpm dev` links WhatsApp in the terminal and prints groups and counts (never message text).
 
 ### 4.1 Ingest
 

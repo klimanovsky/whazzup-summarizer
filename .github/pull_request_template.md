@@ -9,6 +9,6 @@
 ## Checklist
 
 - [ ] Tests written before the code (TDD)
-- [ ] `npm run check` passes locally
+- [ ] `pnpm check` passes locally
 - [ ] No secrets, real messages or message content in logs
 - [ ] Read-only WhatsApp guard untouched or strengthened

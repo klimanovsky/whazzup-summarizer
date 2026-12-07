@@ -1,5 +1,5 @@
 /**
- * The service: WhatsApp ingest + scheduler + email (SPEC §4). Started by `npm start`
+ * The service: WhatsApp ingest + scheduler + email (SPEC §4). Started by `pnpm start`
  * (later by the launchd agent). Logs events and counts only, never message text.
  *
  * Secrets until the dashboard stores them in the Keychain (SPEC §4.8):

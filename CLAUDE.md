@@ -12,7 +12,7 @@ This project is built entirely by AI agents. The owner does not read code, so th
 - Never commit to `main`. Every change: new branch → pull request → green CI → owner merges.
 - TDD: write a failing test first, then the minimal code to pass, then refactor.
 - Keep PRs small and focused on one milestone item. PR description: what changed, which spec sections, how it was tested.
-- Run `npm run check` before pushing (typecheck, lint, format, tests with coverage).
+- Run `pnpm check` before pushing (typecheck, lint, format, tests with coverage).
 
 ## Hard guardrails
 
@@ -22,7 +22,7 @@ This project is built entirely by AI agents. The owner does not read code, so th
 4. **Tests never touch real services.** WhatsApp, Anthropic, SMTP and the clock are faked.
 5. **Never skip, disable or loosen tests or coverage thresholds** to make CI pass. Fix the cause.
 6. **Cost safety.** Every LLM call goes through the budget guard. Never add a call path that bypasses it.
-7. **Dependencies:** prefer few, well-maintained packages; pin via lockfile; `npm audit` must pass at high level.
+7. **Dependencies:** prefer few, well-maintained packages; pin via lockfile; `pnpm audit` must pass at high level.
 
 ## Layout
 
