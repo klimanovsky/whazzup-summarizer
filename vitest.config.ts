@@ -10,6 +10,7 @@ export default defineConfig({
         "src/app/**/*.ts",
         "src/store/**/*.ts",
         "src/mail/**/*.ts",
+        "src/notify/**/*.ts",
         "src/wa/connection.ts",
       ],
       exclude: ["**/*.test.ts"],
