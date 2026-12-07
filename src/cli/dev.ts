@@ -67,7 +67,7 @@ connection = createConnection(baileysSocketFactory, join(dataDir, "auth"), {
         }
         if (selection.unmatched.length) out(`Not found: ${selection.unmatched.join(", ")}`);
         if (selection.ambiguous.length) out(`Ambiguous: ${selection.ambiguous.join(", ")}`);
-        return ingest.flushReceipts();
+        return ingest.resumeReceipts();
       });
     }
     if (status === "logged_out") {

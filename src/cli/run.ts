@@ -109,7 +109,7 @@ connection = createConnection(baileysSocketFactory, join(dataDir, "auth"), {
       jobs.connectionRestored();
       void ingest
         .refreshGroups()
-        .then(() => ingest.flushReceipts())
+        .then(() => ingest.resumeReceipts())
         .then(() => scheduler.tick());
     }
     if (status === "logged_out") void jobs.notifyRelink();
