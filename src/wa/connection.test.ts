@@ -69,6 +69,21 @@ describe("WhatsApp connection", () => {
     expect(socket.sendPresenceUpdate).toHaveBeenCalledWith("unavailable");
   });
 
+  it("still reports open when going invisible fails (the connection dropped meanwhile)", async () => {
+    const { emit, h, socket } = await setup();
+    socket.sendPresenceUpdate.mockRejectedValueOnce(1006);
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      emit("connection.update", { connection: "open" });
+      await vi.waitFor(() => expect(h.onStatus).toHaveBeenCalledWith("open"));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
   it("reports connecting and ordinary disconnects", async () => {
     const { emit, h } = await setup();
     emit("connection.update", { connection: "connecting" });

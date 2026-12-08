@@ -82,7 +82,7 @@ Media files are not downloaded. Reactions are ignored. Wrapped messages (disappe
 
 **History.** Messages WhatsApp delivers late (after sleep or reconnection) are stored like live ones. Of the history WhatsApp sends when the device is first linked, only messages from the last 24 hours are stored.
 
-**Connection.** Reconnect with backoff. If the session is logged out (QR needed), send one `⚠️ Re-link WhatsApp` message with instructions.
+**Connection.** Reconnect with backoff. If the session is logged out (QR needed), send one `⚠️ Re-link WhatsApp` message with instructions. A request to WhatsApp that a disconnect interrupts (the connection drops while the request is in flight) fails without crashing the service: going invisible still completes the connection, a failed group refresh is logged, and an error no code catches (for example one raised inside the WhatsApp library) is logged as a warning with its type only, and the service keeps running and reconnects.
 
 **Linking.** While no session is linked, WhatsApp offers a few QR codes in turn (about a minute in total). If none is scanned, the linking attempt ends: the service does not crash, it says the QR code was not scanned in time and how to get a new one, and exits. Likewise, if the connection ends and will not be retried (for example another client took over the session), the service reports it and exits instead of crashing.
 

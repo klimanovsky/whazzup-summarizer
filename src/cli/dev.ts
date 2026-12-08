@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import QRCode from "qrcode";
 import { createIngest } from "../app/ingest.js";
+import { installRejectionGuard } from "../app/rejections.js";
 import { parseConfig } from "../core/config.js";
 import { openStore } from "../store/store.js";
 import { baileysSocketFactory } from "../wa/baileys.js";
@@ -37,6 +38,7 @@ const log = {
   info: (event: string, fields?: object) => out(`${event} ${JSON.stringify(fields ?? {})}`),
   warn: (event: string, fields?: object) => out(`WARN ${event} ${JSON.stringify(fields ?? {})}`),
 };
+installRejectionGuard(process, log);
 
 // `connection` is assigned right below; handlers only run after start().
 // eslint-disable-next-line prefer-const
@@ -60,15 +62,18 @@ connection = createConnection(baileysSocketFactory, join(dataDir, "auth"), {
   onStatus(status) {
     out(`status: ${status}`);
     if (status === "open") {
-      void ingest.refreshGroups().then((selection) => {
-        out("Your groups (id  name):");
-        for (const g of store.listGroups()) {
-          out(`${selection.jids.has(g.jid) ? "*" : " "} ${g.jid}  ${g.name}`);
-        }
-        if (selection.unmatched.length) out(`Not found: ${selection.unmatched.join(", ")}`);
-        if (selection.ambiguous.length) out(`Ambiguous: ${selection.ambiguous.join(", ")}`);
-        return ingest.resumeReceipts();
-      });
+      void ingest
+        .refreshGroups()
+        .then((selection) => {
+          out("Your groups (id  name):");
+          for (const g of store.listGroups()) {
+            out(`${selection.jids.has(g.jid) ? "*" : " "} ${g.jid}  ${g.name}`);
+          }
+          if (selection.unmatched.length) out(`Not found: ${selection.unmatched.join(", ")}`);
+          if (selection.ambiguous.length) out(`Ambiguous: ${selection.ambiguous.join(", ")}`);
+          return ingest.resumeReceipts();
+        })
+        .catch(() => log.warn("groups_refresh_failed"));
     }
     if (status === "logged_out") {
       out(`Logged out. Delete ${join(dataDir, "auth")} and run again to re-link.`);

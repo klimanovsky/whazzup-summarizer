@@ -80,7 +80,11 @@ export function createConnection(
         if (update.connection === "connecting") handlers.onStatus("connecting");
         if (update.connection === "open") {
           waitingForScan = false;
-          void s.sendPresenceUpdate("unavailable").finally(() => handlers.onStatus("open"));
+          // A disconnect can interrupt this request; the connection still counts as open.
+          void s
+            .sendPresenceUpdate("unavailable")
+            .catch(() => {})
+            .then(() => handlers.onStatus("open"));
         }
         if (update.connection === "close") {
           const code = update.lastDisconnect?.error?.output?.statusCode;
