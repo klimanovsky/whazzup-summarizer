@@ -14,6 +14,7 @@ import QRCode from "qrcode";
 import { createIngest } from "../app/ingest.js";
 import { createJobs } from "../app/jobs.js";
 import { createLlmRunner } from "../app/llm-runner.js";
+import { installRejectionGuard } from "../app/rejections.js";
 import { createScheduler } from "../app/scheduler.js";
 import { parseConfig } from "../core/config.js";
 import { createAnthropicClient } from "../llm/anthropic.js";
@@ -56,6 +57,7 @@ const log = {
   info: (event: string, fields?: object) => out(`${event} ${JSON.stringify(fields ?? {})}`),
   warn: (event: string, fields?: object) => out(`WARN ${event} ${JSON.stringify(fields ?? {})}`),
 };
+installRejectionGuard(process, log);
 
 const store = openStore(join(dataDir, "messages.sqlite"));
 const notifier = await linkTelegram({
@@ -110,7 +112,8 @@ connection = createConnection(baileysSocketFactory, join(dataDir, "auth"), {
       void ingest
         .refreshGroups()
         .then(() => ingest.resumeReceipts())
-        .then(() => scheduler.tick());
+        .then(() => scheduler.tick())
+        .catch(() => log.warn("groups_refresh_failed"));
     }
     if (status === "logged_out") void jobs.notifyRelink();
     if (status === "qr_expired") {
